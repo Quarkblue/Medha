@@ -9,6 +9,10 @@ authors = [
 
 dependencies = [
   "pydantic>=2",
+  "typer[all]>=0.12",
+  "rich>=13",
+  "pathspec>=0.12",
+  "python-dotenv>=1",
 ]
 
 [project.optional-dependencies]
@@ -22,10 +26,18 @@ parsing = [
     "tree-sitter>=0.23",
 ]
 
+embeddings = [
+    "sentence-transformers>=3",
+    "lancedb>=0.13",
+]
+
 api = [
   "fastapi>=0.115",
   "uvicorn>=0.30",
 ]
+
+[project.scripts]
+medha = "medha.cli:app"
 
 [build-system]
 requires = ["hatchling"]

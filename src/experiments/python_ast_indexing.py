@@ -62,7 +62,7 @@ def parse_python_file(file_path: Path) -> dict[str, Any]:
 def index_path(target_path: Path) -> list[dict[str, Any]]:
     if target_path.is_file():
         if target_path.suffix != ".py":
-            return ValueError(f"Expected a Python file, got {target_path}")
+            raise ValueError(f"Expected a Python file, got {target_path}")
     
         return [parse_python_file(target_path)]
     
