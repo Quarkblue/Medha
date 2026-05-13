@@ -39,7 +39,10 @@ def clear_active() -> None:
     ACTIVE_FILE.unlink(missing_ok=True)
 
 
-def create_workspace(name: str, store_path: Path) -> dict[str, Any]:
+DEFAULT_FALKOR_URL = "redis://localhost:6380"
+
+
+def create_workspace(name: str, store_path: Path, falkor_url: str = DEFAULT_FALKOR_URL) -> dict[str, Any]:
     registry = load_registry()
     if name in registry:
         raise ValueError(f"Workspace '{name}' already exists")
@@ -47,6 +50,7 @@ def create_workspace(name: str, store_path: Path) -> dict[str, Any]:
         "workspace_id": str(uuid.uuid4()),
         "name": name,
         "store_path": str(store_path.expanduser().resolve()),
+        "falkor_url": falkor_url,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "repositories": [],
     }

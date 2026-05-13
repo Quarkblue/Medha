@@ -4,6 +4,7 @@ from medha.pipeline.chunker import extract_chunks
 from medha.pipeline.embedder import Embedder
 from medha.pipeline.graph_builder import build_python_graph
 from medha.pipeline.models import Chunk, IndexResult
+from medha.storage.graph_store import FalkorGraphStore
 from medha.storage.vector_store import VectorStore
 
 
@@ -19,9 +20,15 @@ class Indexer:
     external agent harnesses via MCP write tools, tagged with provenance.
     """
 
-    def __init__(self, embedder: Embedder, vector_store: VectorStore) -> None:
+    def __init__(
+        self,
+        embedder: Embedder,
+        vector_store: VectorStore,
+        graph_store: FalkorGraphStore | None = None,
+    ) -> None:
         self.embedder = embedder
         self.vector_store = vector_store
+        self.graph_store = graph_store
 
     def index_python_repository(
         self,
@@ -40,6 +47,9 @@ class Indexer:
         )
         graph_output_path.parent.mkdir(parents=True, exist_ok=True)
         graph_output_path.write_text(graph.model_dump_json(indent=2), encoding="utf-8")
+
+        if self.graph_store is not None:
+            self.graph_store.replace_repository(graph)
 
         chunks = extract_chunks(graph, root_path)
         self._upsert_chunks(repo_id, chunks)

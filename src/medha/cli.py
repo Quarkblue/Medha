@@ -42,12 +42,14 @@ def init() -> None:
 
     default_store = str(Path.home() / ".medha-store" / name)
     store_path = typer.prompt("Knowledge base path", default=default_store)
-    workspace = ws_mod.create_workspace(name, Path(store_path))
+    falkor_url = typer.prompt("FalkorDB URL", default=ws_mod.DEFAULT_FALKOR_URL)
+    workspace = ws_mod.create_workspace(name, Path(store_path), falkor_url=falkor_url)
     ws_mod.set_active_name(name)
 
     console.print(Panel(
         f"[bold green]Workspace '{name}' created and set as active.[/bold green]\n\n"
-        f"Knowledge base: [cyan]{workspace['store_path']}[/cyan]\n\n"
+        f"Knowledge base: [cyan]{workspace['store_path']}[/cyan]\n"
+        f"FalkorDB:       [cyan]{workspace['falkor_url']}[/cyan]\n\n"
         "Next: [cyan]medha index <path> --repo-id <name>[/cyan]",
         border_style="green",
     ))
@@ -72,6 +74,7 @@ def index(
     """Index a repository into the active workspace."""
     from medha.pipeline.embedder import SentenceTransformerEmbedder
     from medha.pipeline.indexer import Indexer
+    from medha.storage.graph_store import FalkorGraphStore
     from medha.storage.vector_store import LanceDBStore
 
     ws = _resolve_or_exit(workspace)
@@ -83,7 +86,11 @@ def index(
     with console.status("[bold green]Loading embedder..."):
         embedder = SentenceTransformerEmbedder(model,   )
     vector_store = LanceDBStore(ws["store_path"])
-    indexer = Indexer(embedder=embedder, vector_store=vector_store)
+    graph_store = FalkorGraphStore(
+        url=ws.get("falkor_url") or ws_mod.DEFAULT_FALKOR_URL,
+        workspace_id=ws["workspace_id"],
+    )
+    indexer = Indexer(embedder=embedder, vector_store=vector_store, graph_store=graph_store)
 
     with console.status("[bold green]Indexing..."):
         result = indexer.index_python_repository(
@@ -179,9 +186,12 @@ def workspace_info(name: Optional[str] = typer.Argument(None)) -> None:
 @workspace_app.command("delete")
 def workspace_delete(
     name: str = typer.Argument(...),
-    purge: bool = typer.Option(False, "--purge", help="Also delete the knowledge base directory"),
+    purge: bool = typer.Option(
+        False, "--purge",
+        help="Also delete the knowledge base directory and drop the FalkorDB graph",
+    ),
 ) -> None:
-    """Remove a workspace from the registry."""
+    """Remove a workspace from the registry. With --purge, also wipes its data."""
     if name not in ws_mod.load_registry():
         console.print(f"[red]Workspace '[bold]{name}[/bold]' not found.[/red]")
         raise typer.Exit(1)
@@ -196,6 +206,19 @@ def workspace_delete(
             import shutil
             shutil.rmtree(store)
             console.print(f"[yellow]Deleted {store}[/yellow]")
+
+        falkor_url = ws.get("falkor_url") or ws_mod.DEFAULT_FALKOR_URL
+        graph_name = ws["workspace_id"]
+        if typer.confirm(
+            f"Also drop FalkorDB graph '{graph_name}' at {falkor_url}?", default=False
+        ):
+            from medha.storage.graph_store import FalkorGraphStore
+            try:
+                gs = FalkorGraphStore(url=falkor_url, workspace_id=graph_name)
+                gs.graph.delete()
+                console.print(f"[yellow]Dropped FalkorDB graph {graph_name}[/yellow]")
+            except Exception as e:
+                console.print(f"[red]FalkorDB drop skipped: {e}[/red]")
 
     ws_mod.delete_workspace(name)
     console.print(f"[green]Workspace '{name}' removed.[/green]")
@@ -252,6 +275,34 @@ def dev_search(
         )
 
     console.print(table)
+
+
+@dev_app.command("cypher")
+def dev_cypher(
+    query: str = typer.Argument(..., help="Cypher query to run against the workspace graph"),
+    workspace: Optional[str] = typer.Option(None, "--workspace"),
+) -> None:
+    """Run an ad-hoc Cypher query against the active workspace's FalkorDB graph."""
+    from medha.storage.graph_store import FalkorGraphStore
+
+    ws = _resolve_or_exit(workspace)
+    store = FalkorGraphStore(
+        url=ws.get("falkor_url") or ws_mod.DEFAULT_FALKOR_URL,
+        workspace_id=ws["workspace_id"],
+    )
+    result = store.graph.query(query)
+    rows = result.result_set or []
+    headers = list(result.header) if getattr(result, "header", None) else [
+        f"col{i}" for i in range(len(rows[0]) if rows else 0)
+    ]
+
+    table = Table(show_header=True, header_style="bold cyan", expand=True)
+    for h in headers:
+        table.add_column(str(h[1]) if isinstance(h, (list, tuple)) and len(h) > 1 else str(h))
+    for row in rows:
+        table.add_row(*[str(cell) for cell in row])
+    console.print(table)
+    console.print(f"[dim]{len(rows)} row(s)[/dim]")
 
 
 if __name__ == "__main__":

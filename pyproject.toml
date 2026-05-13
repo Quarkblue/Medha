@@ -36,6 +36,10 @@ api = [
   "uvicorn>=0.30",
 ]
 
+graph = [
+  "FalkorDB >= 1.6.1",
+]
+
 [project.scripts]
 medha = "medha.cli:app"
 
